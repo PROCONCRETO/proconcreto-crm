@@ -200,12 +200,26 @@ function _elegirIvaCosteoNuevo(valor) {
     producto.iva = valor;
     PRODUCTOS = CATALOGO.filter(x => x.activo !== false);
     _actualizarResumenCosteo();
+    // Bug real reportado (2026-11-30, seguimiento del mismo bug): "al cambiar el botón de
+    // excluido de iva a genera iva, no se cambian los precios de las materias primas".
+    // `_actualizarResumenCosteo()` recalcula bien el TOTAL (el cuadro de resumen de abajo),
+    // pero el precio EN VIVO que se ve junto a cada fila de "Otras materias primas"/"Insumos"
+    // (`_productoGeneraIvaCosteoActual()`, usado dentro de `renderMateriaPrimaExtraCosteo()`/
+    // `renderInsumosCosteo()`) solo se recalcula cuando esas tablas se vuelven a pintar — y
+    // ninguna de las dos se repinta solo por cambiar el chip de IVA (a propósito: repintarlas
+    // en cada tecla de Cantidad, dentro de `_actualizarResumenCosteo()`, le quitaría el foco al
+    // input mientras se escribe). Clic en el chip no es una tecla continua, así que acá sí es
+    // seguro repintarlas enteras.
+    renderMateriaPrimaExtraCosteo();
+    renderInsumosCosteo();
     if (typeof renderProductosAdmin === 'function') renderProductosAdmin(); // por si Catálogo de productos está abierto detrás (ventanas no bloqueantes)
     _upsertProducto(producto).then(({ error }) => {
       if (error) {
         producto.iva = anterior;
         PRODUCTOS = CATALOGO.filter(x => x.activo !== false);
         _actualizarResumenCosteo();
+        renderMateriaPrimaExtraCosteo();
+        renderInsumosCosteo();
         if (typeof renderProductosAdmin === 'function') renderProductosAdmin();
         alert('No se pudo guardar el régimen de IVA: ' + error.message);
       }
@@ -239,6 +253,12 @@ function cargarProductoCosteo() {
     document.getElementById('m-costeo-diseno').value = producto.disenoMezcla;
   }
   _actualizarResumenCosteo();
+  // El precio EN VIVO que se muestra junto a cada fila de "Otras materias primas"/"Insumos"
+  // (si ya había filas cargadas, ej. al elegir otro producto mientras se edita) queda
+  // congelado con el régimen de IVA de cuando se pintaron por última vez — ver la nota
+  // completa en `_elegirIvaCosteoNuevo()`, mismo motivo exacto.
+  renderMateriaPrimaExtraCosteo();
+  renderInsumosCosteo();
 }
 
 // Máquinas por defecto de la línea Vibrocompactada (Máquina Columbia completa + montacargas/

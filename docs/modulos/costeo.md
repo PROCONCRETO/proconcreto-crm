@@ -846,3 +846,37 @@ costeo borrador sin producto creado todavía sigue funcionando por el respaldo d
 el caso que de verdad separa este arreglo del anterior, un costeo que SÍ tenía `ivaRegimen`
 guardado pero con un valor viejo que ya no coincide con el catálogo actual ahora deja ganar al
 catálogo, no al campo congelado. Sin errores de consola.
+
+### Tercera vuelta: el precio en vivo junto a cada fila no se refrescaba con el chip (2026-11-30)
+
+A pedido de seguimiento del usuario, el mismo día del arreglo anterior: *"sigue sin funcionar...
+al cambiar el botón de excluido de iva a genera iva, no se cambian los precios de las materias
+primas."* El arreglo de arriba corrigió el CÁLCULO (el total del cuadro de resumen de abajo,
+`#costeo-resumen`) — pero hay un TERCER lugar que muestra precio de insumo, que ese arreglo no
+tocaba: el precio que se ve EN VIVO junto a cada fila de "🧱 Otras materias primas" e "📦
+Insumos" mientras se arma el costeo (`renderMateriaPrimaExtraCosteo()`/`renderInsumosCosteo()`,
+vía `_productoGeneraIvaCosteoActual()` — ver la nota del 2026-09-19 junto a esa función, el
+primer bug de esta misma familia).
+
+Causa: ese precio por fila solo se recalcula cuando esa tabla se vuelve a PINTAR — agregar/quitar
+una fila, o cambiar el insumo elegido. Clickear el chip de IVA (`_elegirIvaCosteoNuevo()`) sí
+llama a `_actualizarResumenCosteo()` (por eso el TOTAL de abajo ya quedaba bien desde el arreglo
+anterior), pero nunca repintaba estas dos tablas — así que el precio de cada fila se quedaba con
+el régimen de ANTES del clic, aunque el total de más abajo ya reflejara el nuevo.
+
+- **`_elegirIvaCosteoNuevo(valor)`**: ahora también llama `renderMateriaPrimaExtraCosteo()`/
+  `renderInsumosCosteo()` después de cambiar `producto.iva` (y de nuevo si hay que revertir por
+  un error al guardar). A propósito NO se agregó este repintado DENTRO de
+  `_actualizarResumenCosteo()` (que sí se llama en cada tecla de Cantidad) — repintar esas tablas
+  completas en cada tecla le quitaría el foco al input mientras se escribe; el clic del chip no
+  es una tecla continua, así que ahí sí es seguro.
+- **`cargarProductoCosteo()`** (se dispara al elegir/cambiar el producto del costeo): mismo
+  parche — si ya había filas cargadas en esas dos tablas antes de cambiar de producto, también
+  quedaban con el régimen de IVA del producto anterior.
+
+Verificado con un arnés real, con un insumo de prueba (SIN IVA=100, CON IVA=119) y otro para
+Insumos (SIN IVA=50, CON IVA=59.5): con un producto `iva:'NO'`, una fila de "Otras materias
+primas" y una de "Insumos" muestran bien `$119/kg`/`$59,5` (CON IVA); clic en el chip "Genera
+IVA" — el bug reportado — ahora SÍ actualiza las dos a `$100/kg`/`$50/kg` (SIN IVA) de inmediato,
+sin tener que agregar ni quitar ninguna fila; el cuadro de resumen de abajo sigue de acuerdo (100).
+Sin errores de consola.
