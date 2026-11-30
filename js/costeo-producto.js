@@ -1100,6 +1100,33 @@ function _precioPorMargenSobreVenta(costo, margenPct) {
   return factor > 0 ? costo / factor : costo;
 }
 
+// Si el producto de un Costeo GENERA IVA — único punto que consultan las 4 funciones de
+// cálculo (acá, Reforzado, Pretensado, Elemento Simple). SIEMPRE se resuelve primero por el
+// código actual en `CATALOGO` — inmune a que el producto se haya renombrado desde que se
+// guardó este costeo (mismo bug ya corregido en `_pesoProductoEntregaVivo()`,
+// js/logistica.js, 2026-11-24/25: matchear por nombre completo en vez de por código se rompe
+// en cuanto alguien edita el nombre en Catálogo) y a que el régimen de IVA del producto haya
+// cambiado DESPUÉS de guardar el costeo. Solo si el producto todavía no existe en absoluto (un
+// costeo nuevo/duplicado sin producto creado todavía) se cae al borrador de los chips
+// (`c.ivaRegimen`, resuelto por `_leerFormularioCosteo()` — ver esa nota).
+//
+// Bug real reportado (2026-11-30): "seguimos presentando inconvenientes en el costo de los
+// insumos en productos que generan IVA... está arrastrando precios de insumos con iva
+// incluido". Causa: antes, las 4 funciones leían `c.ivaRegimen` directo — un campo que SOLO
+// existe en el objeto que arma `_leerFormularioCosteo()` para el formulario EN VIVO, y que
+// recién empezó a guardarse dentro de cada Costeo a partir del 2026-11-19. El Consolidado de
+// solo lectura ("➕", `abrirDetalleCosteoProducto()`) pasa el costeo TAL COMO está guardado en
+// Supabase directo a `calcularCosteoProducto()`, sin pasar nunca por `_leerFormularioCosteo()`
+// — así que en CUALQUIER costeo guardado antes de esa fecha (la inmensa mayoría de los reales)
+// `c.ivaRegimen` era `undefined`, `undefined === 'SI'` daba `false`, y los insumos se costeaban
+// CON IVA aunque el producto sí generara IVA. La nota de texto de arriba del Consolidado
+// (`_seccionesDetalleCosteo()`) sí consultaba el catálogo en vivo por separado — por eso decía
+// bien "Genera IVA" mientras los números de la tabla de abajo seguían mal: exactamente lo que
+// reportó el usuario con la captura del Box Culvert.
+function _productoGeneraIvaDesdeCosteo(c) {
+  const p = CATALOGO.find(x => x.codigo === c.productoCodigo);
+  return p ? p.iva === 'SI' : c.ivaRegimen === 'SI';
+}
 function calcularCosteoProducto(c) {
   if (c.tipoEstructura === 'reforzado') return _calcularCosteoReforzado(c);
   if (c.tipoEstructura === 'pretensado') return _calcularCosteoPretensado(c);
@@ -1120,9 +1147,7 @@ function calcularCosteoProducto(c) {
   // IVA. Si es EXCLUIDO de IVA, ese IVA no es descontable → se asume el precio CON IVA (ver
   // _precioInsumoPorNombre()). El campo `iva` ('SI'/'NO') ya existe en el catálogo de
   // productos — se arrastra tal cual, no se vuelve a preguntar en el costeo.
-  // `c.ivaRegimen` ya viene resuelto desde `_leerFormularioCosteo()` con el borrador como
-  // respaldo cuando el producto todavía no existe — ver la nota ahí.
-  const productoGeneraIva = c.ivaRegimen === 'SI';
+  const productoGeneraIva = _productoGeneraIvaDesdeCosteo(c);
 
   // Materia Prima — cantidad por unidad = (cantidad por m³ del Diseño × capacidad de la
   // mezcladora) ÷ Unidades/Bache. Cemento/agua/adiciones/aditivos se compran por PESO (se
@@ -1289,9 +1314,7 @@ function _calcularCosteoReforzado(c) {
   const pesoEstimadoKg = volumenUnidadM3 * DENSIDAD_CONCRETO_KG_M3;
   const unidadesDia = r.unidadesDia || 0;
 
-  // `c.ivaRegimen` ya viene resuelto desde `_leerFormularioCosteo()` con el borrador como
-  // respaldo cuando el producto todavía no existe — ver la nota ahí.
-  const productoGeneraIva = c.ivaRegimen === 'SI';
+  const productoGeneraIva = _productoGeneraIvaDesdeCosteo(c);
 
   // Materia Prima — cantidad por unidad = cantidad por m³ del Diseño × volumen real de la pieza.
   let materiaPrima = 0;
@@ -1498,9 +1521,7 @@ function _calcularCosteoElementoSimple(c) {
   const pesoEstimadoKg = volumenUnidadM3 * DENSIDAD_CONCRETO_KG_M3;
   const unidadesDia = r.unidadesDia || 0;
 
-  // `c.ivaRegimen` ya viene resuelto desde `_leerFormularioCosteo()` con el borrador como
-  // respaldo cuando el producto todavía no existe — ver la nota ahí.
-  const productoGeneraIva = c.ivaRegimen === 'SI';
+  const productoGeneraIva = _productoGeneraIvaDesdeCosteo(c);
 
   // Materia Prima — idéntico a Reforzado: cantidad por unidad = cantidad por m³ del Diseño ×
   // volumen real de la pieza.
@@ -1653,9 +1674,7 @@ function _calcularCosteoPretensado(c) {
   const bancosDiaLinea = r.bancosDiaLinea || 0;
   const unidadesDiaLinea = bancosDiaLinea * metrosLinealesBanco;
 
-  // `c.ivaRegimen` ya viene resuelto desde `_leerFormularioCosteo()` con el borrador como
-  // respaldo cuando el producto todavía no existe — ver la nota ahí.
-  const productoGeneraIva = c.ivaRegimen === 'SI';
+  const productoGeneraIva = _productoGeneraIvaDesdeCosteo(c);
 
   // Materia Prima — idéntico criterio que Reforzado: cantidad por ml = cantidad por m³ del
   // Diseño × volumen real de concreto por ml (confirmado exacto contra el Excel).

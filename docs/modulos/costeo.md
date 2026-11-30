@@ -797,3 +797,52 @@ quedado en 119, tratado como excluido, aunque el chip mostrara "Genera IVA"); de
 producto EXCLUIDO de IVA (`iva:'NO'`) sigue costeando el mismo insumo a 119 (CON IVA) tanto al
 editar como al duplicar, sin que el cambio afecte el sentido contrario de la regla. Sin errores
 de consola.
+
+### El mismo bug seguía apareciendo, en el Consolidado y en costeos ya guardados (2026-11-30)
+
+A pedido del usuario, con una captura del Consolidado de un Box Culvert real: *"seguimos
+presentando inconvenientes en el costo de los insumos en productos que generan IVA, pues está
+arrastrando precios de insumos con iva incluido, y recuerda que cuando genera iva, el iva de
+materias primas es descontable, por tanto el costeo lo asumimos con materias primas antes de
+iva."* La captura mostraba la nota correcta arriba ("Producto genera IVA → insumos costeados SIN
+IVA") pero el Valor/Unidad de Cemento/Metacaolín abajo seguía siendo el de CON IVA — la etiqueta
+bien, el número mal, la pista de que había DOS fuentes de verdad desincronizadas.
+
+Causa raíz: el arreglo del 2026-11-19 (ver arriba) agregó `c.ivaRegimen` — un campo que solo
+existe en el objeto que arma `_leerFormularioCosteo()` para el FORMULARIO EN VIVO, y que recién
+empieza a guardarse dentro de cada Costeo a partir de esa fecha. Pero `abrirDetalleCosteoProducto()`
+(el Consolidado de solo lectura, "➕") pasa el costeo TAL COMO quedó guardado en Supabase directo
+a `calcularCosteoProducto()`, sin pasar nunca por `_leerFormularioCosteo()` — así que en
+CUALQUIER costeo guardado antes del 2026-11-19 (la inmensa mayoría de los reales, este sistema
+es bastante más viejo que ese arreglo) `c.ivaRegimen` es `undefined`, `undefined === 'SI'` da
+`false`, y los insumos se costean CON IVA aunque el producto sí genere IVA. El mismo problema
+reaparece si el RÉGIMEN DE IVA del producto cambia en Catálogo en cualquier momento DESPUÉS de
+guardar el costeo (así se haya guardado ya con `ivaRegimen` correcto en su momento) — ese campo
+queda congelado con el valor de cuando se guardó, nunca se vuelve a mirar. La nota de texto del
+Consolidado (`_seccionesDetalleCosteo()`) nunca tuvo este problema porque SIEMPRE consultó el
+catálogo en vivo por separado (`CATALOGO.find(p => p.codigo === c.productoCodigo)`) — de ahí que
+dijera bien "Genera IVA" mientras los números de al lado, calculados por una vía distinta,
+seguían mal.
+
+- **`_productoGeneraIvaDesdeCosteo(c)`** (nueva, junto a `calcularCosteoProducto()`): unifica el
+  criterio — SIEMPRE resuelve primero por el código actual en `CATALOGO` (mismo criterio que ya
+  usaba la nota de texto, y mismo arreglo de fondo que ya se le hizo a
+  `_pesoProductoEntregaVivo()` en `js/logistica.js` el 2026-11-24/25: matchear por código es
+  inmune tanto a que el producto se haya renombrado como a que su régimen de IVA haya cambiado
+  después). Solo si el producto no existe en absoluto en el catálogo (un costeo nuevo/duplicado
+  sin producto creado todavía) se cae al borrador de los chips (`c.ivaRegimen`) como respaldo.
+- Las 4 funciones de cálculo (`calcularCosteoProducto()`/`_calcularCosteoReforzado()`/
+  `_calcularCosteoPretensado()`/`_calcularCosteoElementoSimple()`) pasan de leer `c.ivaRegimen`
+  directo a llamar `_productoGeneraIvaDesdeCosteo(c)` — arregla de una el Consolidado y
+  CUALQUIER otro lugar que recalcule un costeo guardado (eran 8 lugares más, además del
+  Consolidado, que ya se benefician sin tocarlos — todos pasan por estas 4 funciones).
+
+Verificado con un arnés real — 6 aserciones, con un insumo de prueba cuyo precio SIN IVA (100) y
+CON IVA (119) son claramente distinguibles: un costeo guardado SIN `ivaRegimen` (simulando
+cualquier costeo real anterior al 2026-11-19) para un producto `iva:'SI'` ahora cuesta el insumo
+a 100 (antes de este cambio habría dado 119); el Consolidado real (`abrirDetalleCosteoProducto()`)
+de punta a punta muestra 100 y no 119; un producto EXCLUIDO sigue costeando a 119 sin cambios; un
+costeo borrador sin producto creado todavía sigue funcionando por el respaldo de `ivaRegimen`; y,
+el caso que de verdad separa este arreglo del anterior, un costeo que SÍ tenía `ivaRegimen`
+guardado pero con un valor viejo que ya no coincide con el catálogo actual ahora deja ganar al
+catálogo, no al campo congelado. Sin errores de consola.
