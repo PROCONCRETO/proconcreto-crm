@@ -290,3 +290,30 @@ opción del datalist ahora trae el texto completo (antes se cortaba en la comill
 arrastra el Diseño de Mezcla completo (código, resistencia, tamaño máximo, cemento, agregados);
 un producto sin caracteres especiales sigue funcionando igual que antes (regresión). Sin errores
 de consola.
+
+### Análisis Estadístico: edades de 1 y 2 días (2026-12-02)
+
+El filtro "Edad de análisis" de Análisis Estadístico (`#est-filtro-edad`,
+`js/calidad-estadisticas.js`) solo ofrecía 3/7/14/28 días. El usuario pidió habilitar también 1 y
+2 días — edades que ya se podían registrar en Control de Ensayos (la `edad` de cada resultado se
+calcula sola a partir de las fechas reales, `_calcularEdadEnsayo()`, no viene de una lista fija),
+pero no se podían analizar estadísticamente porque el selector no las ofrecía.
+
+**Cambios**:
+- `cotizaciones.html`: nuevas opciones `<option value="1">1 día</option>` y
+  `<option value="2">2 días</option>` en `#est-filtro-edad`.
+- `js/calidad-estadisticas.js` (`renderAnalisisEstadistico()`): la tolerancia de emparejamiento
+  (`_resultadoAEdad(ensayo, edadObjetivo, tolerancia)`) era fija en 3 días para cualquier edad
+  objetivo — razonable para 7/14/28 (absorbe que el laboratorio rompa un cilindro un par de días
+  tarde por un fin de semana), pero a 1 o 2 días esa misma tolerancia alcanzaba a tomar el
+  resultado de un ensayo que en realidad solo tiene resistencia a 3 días y mostrarlo como si fuera
+  de 1 o 2. Ahora la tolerancia es `0` (coincidencia exacta) cuando la edad objetivo es 1 o 2 días,
+  y se mantiene en `3` para el resto — sin cambiar el comportamiento ya existente a 3/7/14/28 días.
+
+Verificado con un arnés real — 8 aserciones con 3 ensayos de prueba (uno con resultado real a 1
+día, otro con resultado real a 2 días, otro sin ninguno de los dos): el filtro "1 día" trae solo
+el ensayo con resultado real a 1 día (no "roba" el de 3 días del ensayo que no tiene 1 día); el
+filtro "2 días" trae solo el que tiene resultado real a 2 días; los filtros "3 días" y "28 días"
+siguen trayendo exactamente los mismos ensayos que antes del cambio (regresión, incluido el caso
+preexistente de que un resultado a 2 días pueda calificar como "3 días" por quedar dentro de la
+tolerancia — comportamiento sin cambios, no introducido por este fix). Sin errores de consola.

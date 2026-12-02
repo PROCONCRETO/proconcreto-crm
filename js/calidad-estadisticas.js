@@ -155,7 +155,11 @@ function renderAnalisisEstadistico() {
 
   let muestras = [];
   ENSAYOS_CALIDAD.filter(e => e.disenoCodigo === codigo).forEach(e => {
-    const r = _resultadoAEdad(e, edad, 3);
+    // Tolerancia de 3 días para 7/14/28 (absorbe fines de semana sin mezclar edades distintas).
+    // A 1 y 2 días esa misma tolerancia alcanzaría a "robar" un resultado de 3 días y mostrarlo
+    // como si fuera de 1 o 2 — ahí solo cuenta el resultado exacto a esa edad.
+    const tolerancia = edad <= 2 ? 0 : 3;
+    const r = _resultadoAEdad(e, edad, tolerancia);
     if (!r) return;
     const ctx = _contextoEnsayo(e);
     if (proyectoF && !ctx.proyectos.includes(proyectoF)) return;
