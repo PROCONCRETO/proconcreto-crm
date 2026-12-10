@@ -738,6 +738,10 @@ function abrirModalProducto(codigo) {
   if (avisoCosteo) avisoCosteo.style.display = bloqueadoPorCosteo ? 'block' : 'none';
   if (typeof poblarSelectDisenos === 'function') poblarSelectDisenos('mp-diseno-mezcla');
   document.getElementById('mp-diseno-mezcla').value = p?.disenoMezcla || '';
+  document.getElementById('mp-sistema-losa').value = p?.sistemaLosa || '';
+  document.getElementById('mp-espesor-losa').value = p?.espesorCmLosa || '';
+  document.getElementById('mp-ancho-losa').value = p?.anchoLosa || '';
+  _alCambiarSistemaLosaProducto();
   // "Producto especial/borrador" (2026-09-22, a pedido del usuario) — solo se marca al CREAR;
   // ya creado, no se puede desmarcar desde este modal (evita que una edición cualquiera lo
   // reactive de contrabando) — se convierte a producto de línea con el botón "⬆️ Activar a línea"
@@ -750,6 +754,16 @@ function abrirModalProducto(codigo) {
   if (notaEspecial) notaEspecial.style.display = yaEsEspecial ? 'block' : 'none';
   _alCambiarEspecialProducto();
   document.getElementById('modal-producto').classList.add('abierto');
+}
+
+// El Espesor/Ancho solo tienen sentido para los sistemas de Losa que de verdad los usan para
+// identificar la pieza (Prelosa, Placa Alveolar, los 3 de Panel) — Vigueta y Bovedilla no tiene
+// "ancho" como dato de fila (ver js/losas-proyecto.js), así que no hay nada que cruzar ahí
+// todavía (2026-12-10, a pedido del usuario — queda para más adelante si hace falta).
+function _alCambiarSistemaLosaProducto() {
+  const v = document.getElementById('mp-sistema-losa').value;
+  const bloque = document.getElementById('mp-bloque-losa-medidas');
+  if (bloque) bloque.style.display = (v && v !== 'vigueta_bovedilla') ? '' : 'none';
 }
 
 // Mientras el producto va a quedar oculto (no de línea), Código/Grupo/Precio Lista/Precio
@@ -831,7 +845,10 @@ function guardarProducto() {
     peso: pesoVal === '' ? null : parseFloat(pesoVal),
     iva: document.getElementById('mp-iva').value,
     lista, minimo, activo, especial,
-    disenoMezcla: document.getElementById('mp-diseno-mezcla').value || ''
+    disenoMezcla: document.getElementById('mp-diseno-mezcla').value || '',
+    sistemaLosa: document.getElementById('mp-sistema-losa').value || '',
+    espesorCmLosa: parseFloat(document.getElementById('mp-espesor-losa').value) || 0,
+    anchoLosa: parseFloat(document.getElementById('mp-ancho-losa').value) || 0,
   };
   let anterior;
   if (renombrado) {

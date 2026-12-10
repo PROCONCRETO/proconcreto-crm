@@ -259,6 +259,35 @@ function _pesoFila(fila, losa) {
   return anchoM * dim * espesorM * (Number(losa.densidadKgM3) || 0) * cant;
 }
 
+// Producto del Catálogo cuyo sistema/espesor/ancho coincide con los de esta Losa/ancho
+// (2026-12-10, a pedido del usuario: "asociemos la prelosa del catálogo a la prelosa de
+// proyectos, paneles y viguetas, pues a la final son los mismos productos") — resuelto EN VIVO
+// cruzando atributos (`producto.sistemaLosa`/`espesorCmLosa`/`anchoLosa`, ver catalogo.js),
+// nunca un vínculo manual guardado en la Losa: cada ancho de Prelosa/Placa Alveolar/Panel es un
+// código de producto distinto en el catálogo, así que el vínculo se configura UNA sola vez por
+// producto y sirve para cualquier proyecto, sin repetirlo. `null` si ningún producto del
+// catálogo tiene esas medidas configuradas todavía. No aplica a Vigueta y Bovedilla (no tiene
+// "ancho" como dato de fila — ver _pesoFila()).
+function _productoPorMedidasLosa(sistema, espesorCm, ancho) {
+  if (sistema === 'vigueta_bovedilla') return null;
+  return CATALOGO.find(p => p.sistemaLosa === sistema && Number(p.espesorCmLosa) === Number(espesorCm) && Number(p.anchoLosa) === Number(ancho)) || null;
+}
+
+// Volumen de concreto de UNA unidad de la fila (m³) — misma fórmula geométrica que _pesoFila(),
+// sin el factor de densidad (el peso lo necesita, el volumen no) y sin multiplicar por
+// cantidad (eso lo hace quien llame esta función, con la cantidad que corresponda en cada caso
+// — la de la fila completa, o la que se esté programando ahora en un banco).
+// `null` para Vigueta y Bovedilla (2026-12-10, a pedido explícito del usuario): el único dato
+// que existe ahí ("Peso por metro lineal") casi seguro incluye el acero de pretensado, no solo
+// concreto — dividirlo entre la densidad del concreto daría un volumen inventado, no real.
+function _volumenUnidadFila(fila, losa) {
+  if (losa.sistema === 'vigueta_bovedilla') return null;
+  const anchoM = (Number(fila.ancho) || 0) / 100;
+  const espesorM = (Number(losa.espesorCm) || 0) / 100;
+  const dim = Number(fila.dimension) || 0;
+  return anchoM * dim * espesorM;
+}
+
 let _contadorIdFila = 0;
 function _nuevoIdFila() { _contadorIdFila++; return 'f' + Date.now() + '_' + _contadorIdFila; }
 
@@ -2365,33 +2394,77 @@ function _metrosPorAnchoProgramar(prefijo) {
   });
   return porAncho;
 }
+// Volumen total de concreto (m³) de lo que se está programando AHORA en el modal — mismo
+// criterio que _metrosPorAnchoProgramar() (lee los mismos inputs), pero sumando volumen en vez
+// de metros de banco. `null` para Vigueta y Bovedilla (ver _volumenUnidadFila()).
+function _volumenTotalProgramar(prefijo, l) {
+  if (!l || l.sistema === 'vigueta_bovedilla') return null;
+  let total = 0;
+  document.querySelectorAll(`#${prefijo}-filas-body input[data-fila-id]`).forEach(inp => {
+    const cantidad = parseFloat(inp.value) || 0;
+    if (cantidad <= 0) return;
+    const f = _filasLosaActual.find(x => x.id === inp.dataset.filaId);
+    if (!f) return;
+    total += _volumenUnidadFila(f, l) * cantidad;
+  });
+  return total;
+}
+
+// Texto legible del reparto de un volumen total en baches de mezcladora — reutiliza
+// `_repartoEnBaches()`/`CAPACIDAD_MAXIMA_COCHADA_M3`, ya definidos en calidad-ajuste-mezcla.js
+// para la misma proyección de concreto en Ajuste Diario (mismo criterio, reusado tal cual en
+// vez de duplicarlo — ambos archivos comparten alcance global).
+function _textoRepartoBaches(volumenTotal) {
+  const reparto = _repartoEnBaches(volumenTotal);
+  if (!reparto) return '—';
+  const baches = `${reparto.bachesLlenos} bache${reparto.bachesLlenos === 1 ? '' : 's'} de ${CAPACIDAD_MAXIMA_COCHADA_M3.toFixed(2)} m³`;
+  return reparto.resto > 0 ? `${baches} + 1 bache de ${reparto.resto.toFixed(2)} m³` : `${baches} (exacto)`;
+}
+
+function _bloqueVolumenConcretoProgramar(volumenTotal) {
+  return `<div style="margin:4px 0 8px;padding:8px 10px;background:#E3F2FD;border-radius:var(--radio)">
+    <div style="font-size:11px;font-weight:700;color:var(--azul);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">Concreto a consumir</div>
+    <div style="font-size:12px"><b>${volumenTotal.toFixed(2)} m³</b> — reparto en baches (máx. ${CAPACIDAD_MAXIMA_COCHADA_M3.toFixed(2)} m³ c/u): ${_textoRepartoBaches(volumenTotal)}</div>
+  </div>`;
+}
+
 function _actualizarResumenBancosProgramar() {
   const cont = document.getElementById('mpp-resumen-bancos');
   if (!cont) return;
   const l = LOSAS_PROYECTO.find(x => x.id === _LOSA_ACTIVA_ID);
   const cfg = l && _configBancoSistema(l.sistema);
-  if (!cfg) { cont.innerHTML = ''; return; }
-  const porAncho = _metrosPorAnchoProgramar('mpp');
-  if (!porAncho.size) { cont.innerHTML = ''; return; }
-  const anchos = Array.from(porAncho.keys()).sort((a, b) => a - b);
-  const excesoAnchos = anchos.length > cfg.maxAnchos;
-  const tope = _topeMetrosBanco(anchos.length, cfg);
-  const filasHTML = anchos.map(a => {
-    const m = porAncho.get(a);
-    const excedido = m > tope;
-    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;padding:2px 0;color:${excedido ? 'var(--rojo)' : 'var(--gris-texto)'}">
-      <span>${a} cm${anchos.length <= 1 ? ` (${cfg.numCintas} cintas)` : ' (1 cinta)'}</span>
-      <span style="display:flex;align-items:center;gap:6px">
-        <span style="font-weight:700">${m.toFixed(2)} / ${tope} m${excedido ? ' ⚠️' : ''}</span>
-        <button type="button" title="Quitar el ancho ${a} cm de esta programación (incluye filas escondidas por el filtro)" onclick="_quitarAnchoProgramar(${a})" style="border:none;background:none;color:var(--gris-medio);cursor:pointer;font-size:13px;line-height:1;padding:0 2px">✕</button>
-      </span>
-    </div>`;
-  }).join('');
-  cont.innerHTML = `<div style="margin:4px 0 8px;padding:8px 10px;background:var(--gris-fondo);border-radius:var(--radio)">
-    <div style="font-size:11px;font-weight:700;color:var(--gris-medio);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">Bancos de producción (${cfg.numCintas} cintas de ${cfg.metrosUtiles} m c/u)</div>
-    ${filasHTML}
-    ${excesoAnchos ? `<div style="font-size:11.5px;color:var(--rojo);font-weight:600;margin-top:4px">⚠️ Solo se pueden programar ${cfg.maxAnchos} anchos distintos por día (una cinta por ancho) — hay ${anchos.length}.</div>` : ''}
-  </div>`;
+  let bancosHTML = '';
+  if (cfg) {
+    const porAncho = _metrosPorAnchoProgramar('mpp');
+    if (porAncho.size) {
+      const anchos = Array.from(porAncho.keys()).sort((a, b) => a - b);
+      const excesoAnchos = anchos.length > cfg.maxAnchos;
+      const tope = _topeMetrosBanco(anchos.length, cfg);
+      const filasHTML = anchos.map(a => {
+        const m = porAncho.get(a);
+        const excedido = m > tope;
+        const prodMatch = _productoPorMedidasLosa(l.sistema, l.espesorCm, a);
+        return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;padding:2px 0;color:${excedido ? 'var(--rojo)' : 'var(--gris-texto)'}">
+          <span>${a} cm${anchos.length <= 1 ? ` (${cfg.numCintas} cintas)` : ' (1 cinta)'}${prodMatch ? ` — ${_esc(prodMatch.nombre)}` : ''}</span>
+          <span style="display:flex;align-items:center;gap:6px">
+            <span style="font-weight:700">${m.toFixed(2)} / ${tope} m${excedido ? ' ⚠️' : ''}</span>
+            <button type="button" title="Quitar el ancho ${a} cm de esta programación (incluye filas escondidas por el filtro)" onclick="_quitarAnchoProgramar(${a})" style="border:none;background:none;color:var(--gris-medio);cursor:pointer;font-size:13px;line-height:1;padding:0 2px">✕</button>
+          </span>
+        </div>`;
+      }).join('');
+      bancosHTML = `<div style="margin:4px 0 8px;padding:8px 10px;background:var(--gris-fondo);border-radius:var(--radio)">
+        <div style="font-size:11px;font-weight:700;color:var(--gris-medio);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">Bancos de producción (${cfg.numCintas} cintas de ${cfg.metrosUtiles} m c/u)</div>
+        ${filasHTML}
+        ${excesoAnchos ? `<div style="font-size:11.5px;color:var(--rojo);font-weight:600;margin-top:4px">⚠️ Solo se pueden programar ${cfg.maxAnchos} anchos distintos por día (una cinta por ancho) — hay ${anchos.length}.</div>` : ''}
+      </div>`;
+    }
+  }
+  // Volumen de concreto (2026-12-10, a pedido del usuario) — independiente del tope de bancos:
+  // aplica también a Placa Alveolar (no tiene tope de banco, pero sí volumen geométrico
+  // calculable) y no solo a Prelosa/Panel. Se queda en blanco para Vigueta y Bovedilla.
+  const volumenTotal = l ? _volumenTotalProgramar('mpp', l) : null;
+  const volumenHTML = (volumenTotal > 0) ? _bloqueVolumenConcretoProgramar(volumenTotal) : '';
+  cont.innerHTML = bancosHTML + volumenHTML;
 }
 // Quita de la programación todas las cantidades de un ancho específico (2026-10-16, a pedido
 // del usuario: el filtro de la tabla esconde filas que ya tienen una cantidad puesta, y esa
@@ -3048,6 +3121,11 @@ let _fechaProgramacionImpresa = null;
 function _htmlProgramacionProduccion(l, p, sis, esVigueta, fecha, observaciones, lineas, origen) {
   const esPanel = _esSistemaPanel(l.sistema);
   let totalPiezas = 0;
+  // Concreto a consumir (2026-12-10, a pedido del usuario) — mismo criterio que el resumen en
+  // vivo del modal (_actualizarResumenBancosProgramar()): volumen 100% geométrico, sin tocar el
+  // Catálogo; en blanco para Vigueta y Bovedilla (ver _volumenUnidadFila()).
+  const volumenTotalProgramacion = l.sistema === 'vigueta_bovedilla' ? 0
+    : lineas.reduce((s, { f, cantidad }) => s + _volumenUnidadFila(f, l) * cantidad, 0);
   // Cuadro detallado partido en 2 columnas, de menor jerarquía (2026-10-22, a pedido del
   // usuario: "el cuadro resumen es más importante que el cuadro detallado al momento de
   // fabricar y de despachar... hagamos un mockup de el cuadro detallado partido en dos
@@ -3119,10 +3197,12 @@ function _htmlProgramacionProduccion(l, p, sis, esVigueta, fecha, observaciones,
             <div style="font-size:11px;color:#555">${fecha ? new Date(fecha + 'T12:00').toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' }) : '—'}</div>
           </div>
           <div style="font-size:12px;font-weight:600;margin-top:2px">${_esc(p?.nombre) || '—'}</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-top:6px;text-align:center">
+          <div style="display:grid;grid-template-columns:${volumenTotalProgramacion > 0 ? '1fr 1fr 1fr' : '1fr 1fr'};gap:3px;margin-top:6px;text-align:center">
             <div><div style="font-size:9px;color:#888;text-transform:uppercase;letter-spacing:0.04em">Sistema</div><div style="font-size:12px;font-weight:700;color:#003F7F;margin-top:2px">${sis ? _esc(sis.etiqueta) : '—'}</div></div>
             <div><div style="font-size:9px;color:#888;text-transform:uppercase;letter-spacing:0.04em">Piezas a programar</div><div style="font-size:12px;font-weight:700;color:#003F7F;margin-top:2px">${totalPiezas} piezas en ${lineas.length} fila${lineas.length === 1 ? '' : 's'}</div></div>
+            ${volumenTotalProgramacion > 0 ? `<div><div style="font-size:9px;color:#888;text-transform:uppercase;letter-spacing:0.04em">Concreto a consumir</div><div style="font-size:12px;font-weight:700;color:#003F7F;margin-top:2px">${volumenTotalProgramacion.toFixed(2)} m³</div></div>` : ''}
           </div>
+          ${volumenTotalProgramacion > 0 ? `<div style="margin-top:4px;font-size:10px;color:#555"><b>Reparto en baches</b> (máx. ${CAPACIDAD_MAXIMA_COCHADA_M3.toFixed(2)} m³ c/u): ${_textoRepartoBaches(volumenTotalProgramacion)}</div>` : ''}
           ${observaciones ? `<div style="margin-top:6px;font-size:10.5px"><b>OBSERVACIONES:</b> ${_esc(observaciones)}</div>` : ''}
         </div>
         ${_resumenPorMedidasHTML(lineas, l)}

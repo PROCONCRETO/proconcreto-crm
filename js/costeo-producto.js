@@ -575,6 +575,40 @@ function _pesoTotalDespieceAcero(despiece) {
   return (despiece || []).reduce((sum, row) => sum + _pesoBarraDespieceAcero(row), 0);
 }
 
+// Resumen por diámetro (2026-12-10, a pedido del usuario: "ampliemos este resumen, mostrando
+// los metros totales por cada tipo de varilla, los kilos totales por cada tipo de varilla") —
+// agrupa las filas del despiece por `diametro` y suma longitud total/peso total de cada grupo.
+// Orden fijo N°2 a N°8 (el de VARILLAS_ACERO), no el orden en que se fueron agregando las filas,
+// para que el resumen salga siempre igual sin importar en qué orden se digitaron las barras.
+function _resumenPorDiametroDespieceAcero(despiece) {
+  const porDiametro = new Map();
+  (despiece || []).forEach(row => {
+    if (!row.diametro) return;
+    const acc = porDiametro.get(row.diametro) || { longitud: 0, peso: 0 };
+    acc.longitud += _longitudTotalBarraDespieceAcero(row);
+    acc.peso += _pesoBarraDespieceAcero(row);
+    porDiametro.set(row.diametro, acc);
+  });
+  return VARILLAS_ACERO
+    .filter(v => porDiametro.has(v.designacion))
+    .map(v => ({ diametro: v.designacion, pulgadas: v.pulgadas, ...porDiametro.get(v.designacion) }));
+}
+function _htmlResumenPorDiametroDespieceAcero(despiece) {
+  const filas = _resumenPorDiametroDespieceAcero(despiece);
+  if (!filas.length) return '';
+  const fmt = (v) => v.toLocaleString('es-CO', { maximumFractionDigits: 2 });
+  return `
+    <div style="margin-top:10px">
+      <div style="font-size:12px;font-weight:700;color:var(--gris-medio);margin-bottom:4px">Resumen por diámetro</div>
+      <table class="tabla-items" style="width:100%">
+        <thead><tr><th>Diámetro</th><th style="text-align:right">Longitud total (m)</th><th style="text-align:right">Peso total (kg)</th></tr></thead>
+        <tbody>
+          ${filas.map(f => `<tr><td>${f.diametro} (${f.pulgadas})</td><td style="text-align:right">${fmt(f.longitud)}</td><td style="text-align:right;font-weight:600">${fmt(f.peso)}</td></tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
 // Mientras haya filas de despiece, el campo "Acero Figurado (kg/unidad)" deja de ser editable a
 // mano y muestra el total calculado — se llama al abrir/editar un costeo y cada vez que cambia
 // algo en el despiece, para que el campo nunca se desincronice de la tabla que lo origina.
@@ -624,6 +658,7 @@ function renderDespieceAcero() {
     </tr>`).join('');
   }
   document.getElementById('despiece-acero-total').textContent = _pesoTotalDespieceAcero(_despieceAceroActual).toLocaleString('es-CO', { maximumFractionDigits: 2 }) + ' kg';
+  document.getElementById('despiece-acero-resumen-diametro').innerHTML = _htmlResumenPorDiametroDespieceAcero(_despieceAceroActual);
 }
 // Recalcula solo el peso de UNA fila (y el total) sin reconstruir la tabla completa — a
 // diferencia de llamar renderDespieceAcero() en cada tecla, que destruye y recrea el <input>
@@ -643,6 +678,7 @@ function _actualizarFilaDespieceAcero(i) {
   if (celdaUnit) celdaUnit.textContent = _pesoUnitarioBarraDespieceAcero(row).toLocaleString('es-CO', { maximumFractionDigits: 2 });
   if (celdaTotal) celdaTotal.textContent = _pesoBarraDespieceAcero(row).toLocaleString('es-CO', { maximumFractionDigits: 2 });
   document.getElementById('despiece-acero-total').textContent = _pesoTotalDespieceAcero(_despieceAceroActual).toLocaleString('es-CO', { maximumFractionDigits: 2 }) + ' kg';
+  document.getElementById('despiece-acero-resumen-diametro').innerHTML = _htmlResumenPorDiametroDespieceAcero(_despieceAceroActual);
 }
 function agregarFilaDespieceAcero() { _despieceAceroActual.push({ codigo: '', ubicacion: '', diametro: '', longitud: 0, cantidad: 0 }); renderDespieceAcero(); }
 function eliminarFilaDespieceAcero(i) {

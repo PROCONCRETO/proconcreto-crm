@@ -164,7 +164,25 @@ function poblarSelectProyectosDeCliente(selectId, nombreCliente) {
   sel.innerHTML = '<option value="">Elige un proyecto...</option>' + proyectos.map(p => `<option value="${_esc(p.nombre)}">${_esc(p.nombre)}</option>`).join('');
 }
 
-let _productosAdicionalesAjuste = []; // cada entrada es el texto tecleado "CODIGO — Nombre"
+let _productosAdicionalesAjuste = []; // cada entrada es { texto: "CODIGO — Nombre", cantidad }
+
+// La "Cantidad a producir" se interpreta en unidades del producto, salvo en Pretensado, donde
+// el Costeo mide el volumen de concreto POR METRO LINEAL de banco, no por pieza — ver
+// `_volumenUnidadM3Costeo()` en costeo-producto.js. `codigoProducto` puede venir undefined
+// (producto aún no resuelto mientras se escribe) — en ese caso se asume "unidades".
+function _unidadCantidadProducto(codigoProducto) {
+  const c = COSTEO_PRODUCTOS.find(x => x.productoCodigo === codigoProducto);
+  return c?.tipoEstructura === 'pretensado' ? 'metros lineales' : 'unidades';
+}
+
+// Refleja en el campo "Cantidad a producir" del producto principal si se mide en unidades o en
+// metros lineales (Pretensado) — se llama cada vez que cambia el producto elegido.
+function _actualizarUnidadCantidadAjuste() {
+  const span = document.getElementById('m-ajuste-cantidad-unidad');
+  if (!span) return;
+  const producto = _productoDesdeTextoAjuste(document.getElementById('m-ajuste-producto')?.value);
+  span.textContent = _unidadCantidadProducto(producto?.codigo);
+}
 
 // Un mismo lote de mezcla a veces alimenta varios moldes/productos distintos a la vez;
 // solo se permiten productos que compartan el mismo Diseño de Mezcla que el producto
@@ -177,11 +195,17 @@ function renderProductosAdicionalesAjuste() {
   const compatibles = PRODUCTOS.filter(p => p.disenoMezcla === disenoActual);
   wrap.innerHTML = `
     <table class="tabla-items" style="width:100%">
-      <thead><tr><th>Producto adicional (mismo diseño de mezcla)</th><th style="width:36px"></th></tr></thead>
+      <thead><tr><th>Producto adicional (mismo diseño de mezcla)</th><th style="width:150px">Cantidad a producir</th><th style="width:36px"></th></tr></thead>
       <tbody>
-        ${_productosAdicionalesAjuste.map((texto, i) => `
+        ${_productosAdicionalesAjuste.map((entry, i) => `
           <tr>
-            <td><input type="text" value="${_esc(texto)}" list="datalist-productos-adicionales-ajuste" oninput="_productosAdicionalesAjuste[${i}]=this.value" placeholder="Busca por código o nombre..."></td>
+            <td><input type="text" value="${_esc(entry.texto)}" list="datalist-productos-adicionales-ajuste" oninput="_productosAdicionalesAjuste[${i}].texto=this.value" onchange="renderProductosAdicionalesAjuste()" placeholder="Busca por código o nombre..."></td>
+            <td>
+              <div style="display:flex;align-items:center;gap:5px">
+                <input type="number" value="${entry.cantidad || 0}" min="0" step="0.01" style="width:70px" oninput="_productosAdicionalesAjuste[${i}].cantidad=parseFloat(this.value)||0">
+                <span style="font-size:10.5px;color:var(--gris-medio)">${_unidadCantidadProducto(_productoDesdeTextoAjuste(entry.texto)?.codigo)}</span>
+              </div>
+            </td>
             <td><button class="btn btn-rojo btn-xs" onclick="eliminarProductoAdicionalAjuste(${i})">✕</button></td>
           </tr>`).join('')}
       </tbody>
@@ -194,7 +218,7 @@ function agregarProductoAdicionalAjuste() {
     alert('Primero elige el Producto a fabricar principal, para saber qué Diseño de Mezcla aplica.');
     return;
   }
-  _productosAdicionalesAjuste.push('');
+  _productosAdicionalesAjuste.push({ texto: '', cantidad: 0 });
   renderProductosAdicionalesAjuste();
 }
 
@@ -409,23 +433,26 @@ function cargarDesdeProducto() {
     disenoSelect.value = '';
     _limpiarCamposDisenoAjuste();
     renderProductosAdicionalesAjuste();
+    _actualizarUnidadCantidadAjuste();
     return;
   }
   disenoSelect.disabled = true;
   const producto = _productoDesdeTextoAjuste(textoProducto);
-  if (!producto) { disenoSelect.value = ''; _limpiarCamposDisenoAjuste(); renderProductosAdicionalesAjuste(); return; }
+  if (!producto) { disenoSelect.value = ''; _limpiarCamposDisenoAjuste(); renderProductosAdicionalesAjuste(); _actualizarUnidadCantidadAjuste(); return; }
   const codigoDiseno = producto.disenoMezcla;
   if (!codigoDiseno) {
     alert(`⚠️ El producto "${producto.nombre}" no tiene un Diseño de Mezcla asignado.\nAsígnalo en la ventana de Productos antes de continuar.`);
     disenoSelect.value = '';
     _limpiarCamposDisenoAjuste();
     renderProductosAdicionalesAjuste();
+    _actualizarUnidadCantidadAjuste();
     return;
   }
   agregarOpcionSiNoExiste('m-ajuste-diseno', codigoDiseno);
   disenoSelect.value = codigoDiseno;
   cargarBaseDesdeDiseno();
   renderProductosAdicionalesAjuste();
+  _actualizarUnidadCantidadAjuste();
 }
 
 // Agregados (Arena/Triturado Grueso) del ajuste en curso — una fila por cada agregado del
@@ -531,12 +558,14 @@ function abrirModalAjusteMezcla() {
   poblarSelectDisenos('m-ajuste-diseno');
   poblarDatalistProductos('datalist-productos-ajuste');
   document.getElementById('m-ajuste-producto').value = '';
+  document.getElementById('m-ajuste-cantidad').value = 0;
   document.getElementById('m-ajuste-diseno').value = '';
   document.getElementById('m-ajuste-diseno').disabled = true; // por si quedó habilitado de un ajuste "sin producto" anterior
   _clientesAdicionalesAjuste = [];
   renderClientesAdicionalesAjuste();
   _productosAdicionalesAjuste = [];
   renderProductosAdicionalesAjuste();
+  _actualizarUnidadCantidadAjuste();
   ['m-ajuste-resistencia', 'm-ajuste-cliente', 'm-ajuste-tamano',
     'm-ajuste-mat-agua', 'm-ajuste-mat-cemento', 'm-ajuste-mat-adicion', 'm-ajuste-mat-plastificante',
     'm-ajuste-mat-acelerante', 'm-ajuste-obs'
@@ -559,6 +588,8 @@ function editarAjusteMezcla(id) {
   document.getElementById('m-ajuste-producto').value = a.sinProductoAsociado
     ? PRODUCTO_NINGUNO_AJUSTE
     : (a.productoCodigo ? `${a.productoCodigo} — ${a.productoNombre || PRODUCTOS.find(p => p.codigo === a.productoCodigo)?.nombre || ''}` : '');
+  document.getElementById('m-ajuste-cantidad').value = a.cantidadProducto || 0;
+  _actualizarUnidadCantidadAjuste();
   document.getElementById('m-ajuste-diseno').value = a.disenoCodigo || '';
   // "NINGÚN PRODUCTO ASOCIADO" (2026-10-20) — un ajuste guardado así necesita el select
   // habilitado al reabrirlo para editar, igual que quedó al guardarlo la primera vez.
@@ -569,7 +600,7 @@ function editarAjusteMezcla(id) {
   document.getElementById('m-ajuste-proyecto').value = a.proyecto || '';
   _clientesAdicionalesAjuste = JSON.parse(JSON.stringify(a.clientesAdicionales || []));
   renderClientesAdicionalesAjuste();
-  _productosAdicionalesAjuste = (a.productosAdicionales || []).map(p => `${p.codigo} — ${p.nombre}`);
+  _productosAdicionalesAjuste = (a.productosAdicionales || []).map(p => ({ texto: `${p.codigo} — ${p.nombre}`, cantidad: p.cantidad || 0 }));
   renderProductosAdicionalesAjuste();
   document.getElementById('m-ajuste-obs').value = a.observaciones || '';
 
@@ -626,12 +657,12 @@ function guardarAjusteMezcla() {
   const disenoActual = document.getElementById('m-ajuste-diseno').value;
   const productosCompatibles = PRODUCTOS.filter(p => p.disenoMezcla === disenoActual);
   const productosAdicionalesResueltos = [];
-  for (const texto of _productosAdicionalesAjuste) {
-    const t = texto.trim();
+  for (const entry of _productosAdicionalesAjuste) {
+    const t = (entry.texto || '').trim();
     if (!t) continue;
     const pAdicional = productosCompatibles.find(pp => _textoProducto(pp) === t);
     if (!pAdicional) { alert(`El producto adicional "${t}" no es válido, o no comparte el mismo Diseño de Mezcla del producto principal. Elige uno de la lista.`); return; }
-    productosAdicionalesResueltos.push({ codigo: pAdicional.codigo, nombre: pAdicional.nombre });
+    productosAdicionalesResueltos.push({ codigo: pAdicional.codigo, nombre: pAdicional.nombre, cantidad: Number(entry.cantidad) || 0 });
   }
 
   if (AJUSTES_MEZCLA.some(a => String(a.cilindroNo) === String(cilindroNo) && String(a.id) !== document.getElementById('m-ajuste-id').value)) {
@@ -657,6 +688,7 @@ function guardarAjusteMezcla() {
     cilindroNo, fecha,
     productoCodigo: producto ? producto.codigo : null,
     productoNombre: producto ? producto.nombre : null,
+    cantidadProducto: g('m-ajuste-cantidad'),
     sinProductoAsociado: sinProducto,
     productosAdicionales: productosAdicionalesResueltos,
     disenoCodigo: document.getElementById('m-ajuste-diseno').value,
@@ -755,6 +787,89 @@ const BUGGY_CAPACIDAD_KG = 150;
 const BUGGY_COMPENSACION_KG = 17;
 const VOLUMENES_FORMATO_PRODUCCION = [0.05, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70];
 
+// ── Proyección de consumo de concreto y reparto en baches (2026-12-09, a pedido del usuario) ──
+// El bache más grande que se fabrica hoy es de 0.7 m³ — queda como constante fija (no se lee en
+// vivo de Maquinaria y Equipos porque el usuario confirmó que esa Capacidad de cochada no
+// siempre está diligenciada ahí todavía); si se incorpora una mezcladora más grande, se ajusta
+// este número a mano.
+const CAPACIDAD_MAXIMA_COCHADA_M3 = 0.7;
+
+// Volumen de concreto por unidad (o por metro lineal de banco, en Pretensado) de un producto,
+// resuelto desde su Costeo — mismo cálculo que ya usan los dashboards de Producción
+// (`_volumenUnidadM3Costeo()`, costeo-producto.js), para no duplicar esa lógica. `null` si el
+// producto no tiene Costeo calculado todavía (no bloquea nada, solo no entra en la proyección).
+function _volumenUnidadM3DelProducto(codigoProducto) {
+  const c = COSTEO_PRODUCTOS.find(x => x.productoCodigo === codigoProducto);
+  if (!c) return null;
+  const volumen = _volumenUnidadM3Costeo(c, calcularCosteoProducto(c));
+  return volumen > 0 ? volumen : null;
+}
+
+// Proyección de volumen total de un Ajuste: recorre el producto principal + cada producto
+// adicional (un mismo lote a veces alimenta varios moldes a la vez, cada uno con su propio
+// volumen por unidad) y multiplica su "Cantidad a producir" por el volumen de concreto de su
+// Costeo. Los productos sin cantidad digitada, o sin Costeo calculado, quedan en el detalle con
+// `volumen: null` (se listan igual, para que quede claro qué falta) pero no suman al total.
+function _proyeccionVolumenAjuste(a) {
+  const items = [];
+  if (a.productoCodigo) items.push({ nombre: a.productoNombre, codigo: a.productoCodigo, cantidad: Number(a.cantidadProducto) || 0 });
+  (a.productosAdicionales || []).forEach(p => items.push({ nombre: p.nombre, codigo: p.codigo, cantidad: Number(p.cantidad) || 0 }));
+  let total = 0;
+  const detalle = items.filter(it => it.cantidad > 0).map(it => {
+    const porUnidad = _volumenUnidadM3DelProducto(it.codigo);
+    const volumen = porUnidad != null ? it.cantidad * porUnidad : null;
+    if (volumen != null) total += volumen;
+    return { ...it, unidad: _unidadCantidadProducto(it.codigo), volumen };
+  });
+  return { total, detalle };
+}
+
+// Reparte un volumen total en baches llenos de `CAPACIDAD_MAXIMA_COCHADA_M3` + un resto parcial.
+// El +1e-9 evita que un total como 1.4 (2×0.7) quede como "1 bache + resto 0.0000000001" por
+// imprecisión de punto flotante.
+function _repartoEnBaches(volumenTotal) {
+  if (!(volumenTotal > 0)) return null;
+  const bachesLlenos = Math.floor((volumenTotal + 1e-9) / CAPACIDAD_MAXIMA_COCHADA_M3);
+  const resto = volumenTotal - bachesLlenos * CAPACIDAD_MAXIMA_COCHADA_M3;
+  return { bachesLlenos, resto: resto > 0.005 ? resto : 0 };
+}
+
+// HTML de la sección de proyección para el Formato de Producción — `null` si no hay ninguna
+// cantidad digitada (ajustes guardados antes de este cambio, o donde no aplica), para que el
+// imprimible quede exactamente igual que antes en ese caso.
+function _bloqueProyeccionFormatoProduccion(a) {
+  const { total, detalle } = _proyeccionVolumenAjuste(a);
+  if (!detalle.length) return null;
+  const reparto = _repartoEnBaches(total);
+  const filas = detalle.map(it => `
+    <tr>
+      <td style="padding:1.5px 5px;border-bottom:1px solid #eee">${_esc(it.nombre)}</td>
+      <td style="padding:1.5px 5px;border-bottom:1px solid #eee;text-align:center">${it.cantidad} ${it.unidad}</td>
+      <td style="padding:1.5px 5px;border-bottom:1px solid #eee;text-align:center;font-weight:700">${it.volumen != null ? it.volumen.toFixed(2) + ' m3' : '— sin Costeo calculado'}</td>
+    </tr>`).join('');
+  const repartoTxt = !reparto ? '—'
+    : reparto.resto > 0
+      ? `${reparto.bachesLlenos} bache${reparto.bachesLlenos === 1 ? '' : 's'} de ${CAPACIDAD_MAXIMA_COCHADA_M3.toFixed(2)} m3 + 1 bache de ${reparto.resto.toFixed(2)} m3`
+      : `${reparto.bachesLlenos} bache${reparto.bachesLlenos === 1 ? '' : 's'} de ${CAPACIDAD_MAXIMA_COCHADA_M3.toFixed(2)} m3 (exacto)`;
+  return `
+    <div style="margin-bottom:8px;border:1px solid #ddd;border-radius:4px;overflow:hidden">
+      <table style="width:100%;border-collapse:collapse;font-size:9.5px">
+        <thead><tr style="background:#1565C0;color:white">
+          <th colspan="3" style="padding:3px 5px;text-align:left;font-weight:700">PROYECCIÓN DE CONSUMO DE CONCRETO</th>
+        </tr>
+        <tr style="background:#f0f0f0">
+          <th style="padding:2px 5px;text-align:left">Producto</th>
+          <th style="padding:2px 5px;text-align:center">Cantidad a producir</th>
+          <th style="padding:2px 5px;text-align:center">Volumen</th>
+        </tr></thead>
+        <tbody>${filas}</tbody>
+      </table>
+      <div style="padding:4px 6px;font-size:10px;background:#F7FAFC">
+        <b>Volumen total proyectado:</b> ${total.toFixed(2)} m3 &nbsp;·&nbsp; <b>Distribución en baches (máx. ${CAPACIDAD_MAXIMA_COCHADA_M3.toFixed(2)} m3 c/u):</b> ${repartoTxt}
+      </div>
+    </div>`;
+}
+
 function _filaFormatoProduccion(nombre, cantidadAjustada, volumen, esAgregado, unidad) {
   const pesoTeorico = cantidadAjustada * volumen;
   if (!esAgregado) {
@@ -845,6 +960,7 @@ function verFormatoProduccionAjuste(id) {
             ${(a.agregados || []).map(ag => `<span><b>HUMEDAD ${(ag.producto || (ag.rolBase === 'arena' ? 'ARENA' : 'TRITURADO')).toUpperCase()}:</b> ${ag.humedad != null ? ag.humedad.toFixed(1) + '%' : '—'}</span>`).join('')}
           </div>
         </div>
+        ${_bloqueProyeccionFormatoProduccion(a) || ''}
         ${pares.map(([izq, der]) => `
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px">
             <div style="border:1px solid #ddd;border-radius:4px;overflow:hidden">${_tablaVolumenFormatoProduccion(a, izq)}</div>

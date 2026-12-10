@@ -880,3 +880,38 @@ primas" y una de "Insumos" muestran bien `$119/kg`/`$59,5` (CON IVA); clic en el
 IVA" — el bug reportado — ahora SÍ actualiza las dos a `$100/kg`/`$50/kg` (SIN IVA) de inmediato,
 sin tener que agregar ni quitar ninguna fila; el cuadro de resumen de abajo sigue de acuerdo (100).
 Sin errores de consola.
+
+### Despiece de Acero Figurado: resumen por diámetro (2026-12-10)
+
+A pedido del usuario, viendo el modal de Despiece (`#modal-despiece-acero`): *"ampliemos este
+resumen, mostrando los metros totales por cada tipo de varilla, los kilos totales por cada tipo
+de varilla, y el peso total del despiece del acero (este último que ya se tiene)"*. Antes, la
+parte inferior del modal solo totalizaba el peso completo del despiece (`#despiece-acero-total`)
+— sin ningún desglose por diámetro de varilla, así que para saber "cuántos metros de N°4 hay que
+pedir" había que sumar las filas a mano.
+
+- **`_resumenPorDiametroDespieceAcero(despiece)`** (`js/costeo-producto.js`, junto a
+  `_pesoTotalDespieceAcero()`): agrupa las filas del despiece por `diametro` y suma la longitud
+  total (`_longitudTotalBarraDespieceAcero()`) y el peso total (`_pesoBarraDespieceAcero()`) de
+  cada grupo — reutiliza esas dos funciones ya existentes, no duplica el cálculo. El orden de
+  salida es el de `VARILLAS_ACERO` (N°2 a N°8), no el orden en que se fueron agregando las
+  filas, para que el resumen no cambie de orden según cómo se haya digitado el despiece.
+- **`_htmlResumenPorDiametroDespieceAcero(despiece)`**: tabla nueva (Diámetro | Longitud total
+  (m) | Peso total (kg)) que se pinta en `#despiece-acero-resumen-diametro` (contenedor nuevo en
+  `cotizaciones.html`, entre "+ Agregar barra" y la fila de "Peso total Acero Figurado"). Vacía
+  (sin tabla) cuando no hay ninguna fila con diámetro elegido — mismo criterio que ya usan otras
+  tablas de resumen de la app (nunca mostrar una tabla vacía).
+- Se repinta desde los 2 sitios que ya actualizaban el peso total: `renderDespieceAcero()`
+  (reconstrucción completa — agregar/quitar fila) y `_actualizarFilaDespieceAcero(i)` (recalcula
+  solo lo necesario en cada tecla, sin reconstruir la tabla principal — mismo criterio que ya
+  usa esa función para no robarle el foco al input mientras se escribe; acá es seguro porque el
+  resumen es una tabla de solo lectura, no tiene inputs propios que puedan perder el foco).
+
+Verificado con un arnés real — 14 aserciones: con 3 barras de prueba (dos N°4, una N°5,
+agregadas a propósito en el orden N°5→N°4 para probar el reordenamiento) el resumen agrupa bien
+en 2 filas, en el orden N°4 antes que N°5 (no el orden de captura), con la longitud y el peso
+total correctos de cada grupo (verificados contra el cálculo esperado, no solo que "algo"
+apareciera); el HTML muestra ambos diámetros con sus pulgadas en el orden correcto; cambiar la
+cantidad de una fila con `_actualizarFilaDespieceAcero()` (la ruta de cada tecla) refresca el
+resumen correctamente; sin ninguna fila con diámetro, el contenedor del resumen queda vacío (sin
+tabla). Sin errores de consola.

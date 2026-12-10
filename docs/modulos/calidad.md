@@ -317,3 +317,68 @@ filtro "2 días" trae solo el que tiene resultado real a 2 días; los filtros "3
 siguen trayendo exactamente los mismos ensayos que antes del cambio (regresión, incluido el caso
 preexistente de que un resultado a 2 días pueda calificar como "3 días" por quedar dentro de la
 tolerancia — comportamiento sin cambios, no introducido por este fix). Sin errores de consola.
+
+### Ajuste Diario: proyección de consumo de concreto y reparto en baches (2026-12-09)
+
+El usuario pidió, en el Formato de Producción del Ajuste Diario (`verFormatoProduccionAjuste()`,
+`js/calidad-ajuste-mezcla.js`), agregar la proyección de cuánto concreto se va a consumir y cómo
+se reparte en baches de mezcladora (el más grande que se fabrica hoy es de 0.7 m³). Pidió primero
+revisar la estructura de datos existente (Diseño de Mezcla, Costeo de Producto, Catálogo,
+programaciones de bancos de pretensado de Proyectos) para saber qué información hacía falta.
+
+**Hallazgo clave**: el Ajuste Diario (`AJUSTES_MEZCLA`) ya guarda el producto a fabricar y su
+Diseño de Mezcla, pero no guardaba ninguna cantidad — no había de dónde sacar un volumen total
+proyectado. El Costeo de Producto sí tiene, para cada producto, el volumen de concreto por unidad
+(`rendimiento.volumenUnidadM3`, persistido en Reforzado/Pretensado/Elemento Simple; derivado al
+vuelo en Vibrocompactado vía `_volumenUnidadM3Costeo()`) — pero esa pieza nunca estaba conectada
+con "cuántas unidades se van a producir". Las Losas/bancos de pretensado de Proyectos (Prelosa,
+Vigueta y Bovedilla, Placa Alveolar) se descartaron como fuente: son puramente geométricas, sin
+ningún vínculo a un Diseño de Mezcla ni a un Producto del catálogo.
+
+**Decisión** (confirmada con el usuario): se agrega un campo nuevo "Cantidad a producir" al
+Ajuste Diario — no se intenta derivar la cantidad de otro lado del sistema. El volumen máximo de
+bache (`CAPACIDAD_MAXIMA_COCHADA_M3 = 0.7`) queda como constante fija en el código, no leída en
+vivo de Maquinaria y Equipos — el usuario confirmó que ese campo (`capacidadCochadaM3`) no
+siempre está diligenciado ahí todavía; se ajusta a mano el día que entre una mezcladora más
+grande.
+
+**Cambios**:
+- `cotizaciones.html` (`#modal-ajuste-mezcla`): nueva columna "Cantidad a producir" junto al
+  producto principal (`#m-ajuste-cantidad` + `#m-ajuste-cantidad-unidad`, este último muestra
+  "unidades" o "metros lineales" según el tipo de estructura del Costeo del producto elegido) y
+  junto a cada producto adicional (un mismo lote a veces alimenta varios moldes a la vez, cada
+  uno con su propia cantidad).
+- `js/calidad-ajuste-mezcla.js`:
+  - `_productosAdicionalesAjuste` pasa de ser un array de texto a un array de objetos
+    `{texto, cantidad}` — ajustados `renderProductosAdicionalesAjuste()`,
+    `agregarProductoAdicionalAjuste()`, `editarAjusteMezcla()` y el loop de
+    `guardarAjusteMezcla()` que los resuelve contra el catálogo.
+  - `_unidadCantidadProducto(codigo)` / `_actualizarUnidadCantidadAjuste()`: resuelven si la
+    cantidad de un producto se mide en unidades o en metros lineales (Pretensado mide el
+    concreto por metro lineal de banco, no por pieza) — se llama cada vez que cambia el producto
+    elegido (`cargarDesdeProducto()`).
+  - `_volumenUnidadM3DelProducto(codigo)`: busca el Costeo del producto y reutiliza
+    `_volumenUnidadM3Costeo()` (ya existente en `costeo-producto.js`, mismo cálculo que usan los
+    dashboards de Producción) — no se duplica esa lógica.
+  - `_proyeccionVolumenAjuste(a)`: suma, para el producto principal + cada adicional con
+    cantidad > 0, `cantidad × volumen por unidad` de su Costeo. Un producto sin Costeo calculado
+    queda en el detalle con `volumen: null` (se lista, no bloquea, no suma al total).
+  - `_repartoEnBaches(volumenTotal)`: reparte el total en baches llenos de
+    `CAPACIDAD_MAXIMA_COCHADA_M3` + un resto parcial.
+  - `_bloqueProyeccionFormatoProduccion(a)`: HTML de la nueva sección "PROYECCIÓN DE CONSUMO DE
+    CONCRETO" (cantidad y volumen por producto, volumen total, reparto en baches) — devuelve
+    `null` si no hay ninguna cantidad digitada, para que un Ajuste guardado antes de este cambio
+    imprima exactamente igual que antes. Se inserta en `verFormatoProduccionAjuste()`, antes de
+    las 8 tablas de referencia por volumen (0.05 a 0.70 m³) que ya existían — esas no se tocan,
+    siguen sirviendo para leer la dosificación de cualquier tamaño de bache.
+  - `guardarAjusteMezcla()`: persiste `cantidadProducto` en el ajuste y `cantidad` en cada
+    producto adicional resuelto.
+
+Verificado con un arnés real — 19 aserciones: resolución de unidad (unidades/metros lineales)
+por tipo de estructura; volumen por unidad calculado desde Costeos de Vibrocompactado y
+Pretensado de prueba; proyección total correcta con producto principal + adicional (1.3 m³) y su
+reparto en baches (1 bache de 0.70 + 1 bache de 0.60); un Ajuste sin cantidad digitada no genera
+bloque de proyección (`null`); el imprimible real muestra la sección completa para un Ajuste con
+cantidad y la omite por completo para uno sin ella (regresión); cambiar de producto en el
+formulario actualiza en vivo la etiqueta de unidad; guardar persiste correctamente la cantidad
+del producto principal y del adicional. Sin errores de consola.

@@ -2746,6 +2746,7 @@
       </table>
     </div>
     <button class="btn btn-secundario btn-xs" style="margin-top:8px" onclick="agregarFilaDespieceAcero()">+ Agregar barra</button>
+    <div id="despiece-acero-resumen-diametro"></div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:10px;border-top:1px solid var(--gris-borde)">
       <button class="btn btn-secundario btn-xs" onclick="quitarDespieceAcero()" title="Borra todas las barras y vuelve a digitar el peso a mano">🗑️ Quitar despiece</button>
       <div style="font-size:14px;font-weight:700">Peso total Acero Figurado: <span id="despiece-acero-total" style="color:var(--azul)">0 kg</span></div>
@@ -2906,16 +2907,23 @@
       <div class="form-grupo"><label>Fecha *</label><input type="date" id="m-ajuste-fecha"></div>
     </div>
     <table class="tabla-items" style="width:100%;margin-bottom:10px">
-      <thead><tr><th>Producto a fabricar *</th></tr></thead>
+      <thead><tr><th>Producto a fabricar *</th><th style="width:180px">Cantidad a producir <span style="font-weight:400;text-transform:none">(opcional)</span></th></tr></thead>
       <tbody>
         <tr>
           <td>
             <input type="text" id="m-ajuste-producto" list="datalist-productos-ajuste" onchange="cargarDesdeProducto()" placeholder="Busca por código o nombre...">
             <datalist id="datalist-productos-ajuste"></datalist>
           </td>
+          <td>
+            <div style="display:flex;align-items:center;gap:6px">
+              <input type="number" id="m-ajuste-cantidad" min="0" step="0.01" value="0" style="width:90px">
+              <span id="m-ajuste-cantidad-unidad" style="font-size:11px;color:var(--gris-medio)">unidades</span>
+            </div>
+          </td>
         </tr>
       </tbody>
     </table>
+    <div style="font-size:11px;color:var(--gris-medio);margin:-6px 0 10px">Si se digita, el Formato de Producción imprime la proyección de volumen total de concreto y cómo se reparte en baches de mezcladora.</div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin:2px 0 8px">
       <span style="font-size:11px;color:var(--gris-medio)">¿Se aprovecha esta misma mezcla para fabricar otro(s) producto(s) al tiempo (mismo diseño, molde distinto)?</span>
       <button class="btn btn-secundario btn-xs" onclick="agregarProductoAdicionalAjuste()">+ Agregar producto</button>
@@ -3130,6 +3138,22 @@
     <div class="form-grupo" style="margin-bottom:16px"><label>Diseño de Mezcla</label>
       <select id="mp-diseno-mezcla" style="width:100%;padding:8px;border:1px solid var(--gris-borde);border-radius:var(--radio);font-size:13px"><option value="">— Sin asignar —</option></select>
       <div style="font-size:11px;color:var(--gris-medio);margin-top:4px">Se usa para resolver automáticamente la mezcla al elegir este producto en Ajuste Diario.</div>
+    </div>
+    <div class="form-grupo" style="margin-bottom:10px"><label>Sistema de Losa (Proyectos) <span style="font-weight:400;text-transform:none">(opcional)</span></label>
+      <select id="mp-sistema-losa" onchange="_alCambiarSistemaLosaProducto()" style="width:100%;padding:8px;border:1px solid var(--gris-borde);border-radius:var(--radio);font-size:13px">
+        <option value="">— Ninguno (no aplica a Proyectos) —</option>
+        <option value="prelosa">Prelosa</option>
+        <option value="vigueta_bovedilla">Vigueta y Bovedilla</option>
+        <option value="placa_alveolar">Placa Alveolar</option>
+        <option value="paneles_macizo_4cm">Paneles de Cerramiento Macizos 4cm</option>
+        <option value="paneles_alveolar_8cm">Paneles de Cerramiento Alveolares 8cm</option>
+        <option value="paneles_alveolar_15cm">Paneles de Cerramiento Alveolares 15cm</option>
+      </select>
+      <div style="font-size:11px;color:var(--gris-medio);margin-top:4px">Si este producto también se programa en Proyectos → Losas, elige su sistema (y el espesor/ancho de abajo) — así cada fila de esa Losa reconoce sola a qué producto corresponde, sin elegirlo a mano en cada proyecto.</div>
+    </div>
+    <div class="form-grid" id="mp-bloque-losa-medidas" style="margin-bottom:16px;display:none">
+      <div class="form-grupo"><label>Espesor (cm)</label><input type="number" id="mp-espesor-losa" step="0.1" min="0"></div>
+      <div class="form-grupo"><label>Ancho (cm)</label><input type="number" id="mp-ancho-losa" step="0.1" min="0"></div>
     </div>
     <div class="modal-acciones">
       <button class="btn btn-secundario" onclick="cerrarModal('modal-producto')">Cancelar</button>
@@ -3496,7 +3520,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.0" integrity="sha384-De+l/Df7qym5QBDVocD3+gW1S7IjR3epf+6KbRDjB3FCCzM/LqVTwqckT6FhFar8" crossorigin="anonymous"></script>
 <script src="js/config.js?v=20261011c"></script>
 <script src="js/calculadora-inputs.js?v=20260825a"></script>
-<script src="js/catalogo.js?v=20261027a"></script>
+<script src="js/catalogo.js?v=20261210a"></script>
 <script src="js/navegacion.js?v=20261104a"></script>
 <script src="js/ordenes-produccion.js?v=20261011c"></script>
 <script src="js/produccion-diaria.js?v=20260917a"></script>
@@ -3505,18 +3529,18 @@
 <script src="js/estadisticas-produccion-pretensado.js?v=20260921c"></script>
 <script src="js/estadisticas-produccion-volumen.js?v=20260921d"></script>
 <script src="js/produccion-atipicos.js?v=20261023a"></script>
-<script src="js/calidad-ajuste-mezcla.js?v=20261105a"></script>
+<script src="js/calidad-ajuste-mezcla.js?v=20261209a"></script>
 <script src="js/costeo-mano-obra.js?v=20261104a"></script>
 <script src="js/costeo-maquinaria.js?v=20260920a"></script>
 <script src="js/costeo-referencia.js?v=20260821a"></script>
-<script src="js/costeo-producto.js?v=20261130b"></script>
+<script src="js/costeo-producto.js?v=20261210a"></script>
 <script src="js/calidad-mezclas.js?v=20261104c"></script>
 <script src="js/calidad-estadisticas.js?v=20261202a"></script>
 <script src="js/logistica.js?v=20261124b"></script>
 <script src="js/logistica-ordenes-despacho.js?v=20260829a"></script>
 <script src="js/estadisticas-logistica.js?v=20261023a"></script>
 <script src="js/proyectos.js?v=20261016b"></script>
-<script src="js/losas-proyecto.js?v=20261125a"></script>
+<script src="js/losas-proyecto.js?v=20261210a"></script>
 <script src="js/auth.js?v=20260804a"></script>
 <script src="js/datos-realtime.js?v=20261110a"></script>
 <script src="js/cotizador.js?v=20261104a"></script>

@@ -2435,3 +2435,66 @@ el de "programada"), la borra de verdad y revierte el crédito de esa fila. Desp
 aserciones): mismo patrón con `_despachosLosaActual` huérfano (remisión 9999, 7 unidades) y
 `_despachosProgramadosLosaActual` vacío — la recuperación reutiliza el mismo id, la remisión
 vuelve a aparecer en la tarjeta, y el candado de borrado funciona igual. Sin errores de consola.
+
+## "Concreto a consumir" en Programar producción (2026-12-10)
+
+El usuario, viendo que ya se calculaba una proyección de consumo de concreto en el Ajuste Diario
+de Mezcla (ver `docs/modulos/calidad.md`), pidió lo mismo para Proyectos: *"como hacemos
+programación de producción de prelosa/paneles/viguetas, deberíamos saber de acuerdo a dicha
+programación, cuál sería el concreto a consumirse"*. De entrada pidió también vincular cada
+producto del catálogo con su equivalente en Proyectos ("a la final son los mismos productos") —
+ver `docs/modulos/catalogo-productos.md` para esa parte (`sistemaLosa`/`espesorCmLosa`/
+`anchoLosa` en Producto + `_productoPorMedidasLosa()`).
+
+**Decisiones confirmadas con el usuario antes de implementar**:
+1. Solo hace falta el volumen TOTAL de concreto + su reparto en baches (igual que en Ajuste
+   Diario) — no el desglose de materiales (cemento/agua/agregados), así que esto NO necesita
+   resolver el Diseño de Mezcla ni el vínculo a Catálogo: el volumen sale 100% de la geometría
+   que cada Losa ya guarda (ancho, dimensión, espesor), mismos campos que ya usa `_pesoFila()`
+   para el peso.
+2. **Vigueta y Bovedilla queda excluida.** El único dato que existe ahí ("Peso por metro
+   lineal", `losa.pesoFactorKgM`) casi seguro incluye el acero de pretensado, no solo concreto —
+   dividirlo entre la densidad del concreto daría un volumen inventado (sobreestimado), no uno
+   real. Se deja dicho explícitamente en vez de mostrar un número que podría estar mal; se puede
+   resolver después si se consigue el dato real de ficha técnica.
+
+**`_volumenUnidadFila(fila, losa)`** (`js/losas-proyecto.js`, junto a `_pesoFila()`) — misma
+fórmula geométrica que `_pesoFila()` (ancho en cm → m, × dimensión, × espesor en cm → m) pero
+SIN el factor de densidad (el peso lo necesita, el volumen no) y sin multiplicar por cantidad —
+eso lo hace quien la llame, con la cantidad que corresponda en cada caso. `null` para Vigueta y
+Bovedilla.
+
+**En vivo, dentro de "Programar producción"** — `_actualizarResumenBancosProgramar()` (el mismo
+cuadro que ya mostraba el tope de bancos de Prelosa/Panel) se reestructuró: antes salía por
+completo (`cont.innerHTML=''`) si el sistema no tenía tope de bancos configurado (`cfg` nulo,
+el caso de Placa Alveolar); ahora el bloque de bancos y el bloque de volumen son independientes
+— Placa Alveolar no tiene tope de bancos (sigue sin esa sección) pero SÍ tiene volumen
+geométrico calculable, así que ahora sí muestra la tarjeta nueva "Concreto a consumir" con el
+total en m³ y su reparto en baches. De paso, cada línea de ancho del cuadro de bancos (Prelosa/
+Panel) ahora también muestra el nombre del producto del catálogo que coincide con ese ancho, si
+hay uno configurado (`_productoPorMedidasLosa()`) — prueba visible de que el vínculo con
+Catálogo funciona, sin tener que ir a revisarlo en otra pantalla.
+
+**En el imprimible** (`_htmlProgramacionProduccion()`) — mismo cálculo, sumado sobre las
+`lineas` ya resueltas (igual que el resto de esa función, nunca un valor guardado): una tarjeta
+nueva "Concreto a consumir" junto a "Sistema"/"Piezas a programar" (el grid pasa de 2 a 3
+columnas solo cuando aplica) y una línea con el reparto en baches debajo. En blanco para Vigueta
+y Bovedilla — el imprimible queda exactamente igual que antes para ese sistema.
+
+**`_textoRepartoBaches(volumenTotal)`** reutiliza tal cual `_repartoEnBaches()` y
+`CAPACIDAD_MAXIMA_COCHADA_M3` ya definidos en `js/calidad-ajuste-mezcla.js` para la misma
+proyección en Ajuste Diario — mismo criterio (0.70 m³ fijo en el código, no leído en vivo de
+Maquinaria y Equipos, ver `docs/modulos/calidad.md`), sin duplicar esa lógica entre los dos
+módulos.
+
+Verificado con un arnés real — 32 aserciones (compartidas con la parte de Catálogo): guardar y
+releer un producto con `sistemaLosa`/`espesorCmLosa`/`anchoLosa`; el bloque de medidas se oculta
+para Vigueta; `_productoPorMedidasLosa()` resuelve bien (y no resuelve con otro ancho, ni para
+Vigueta); `_volumenUnidadFila()` da el valor geométrico correcto para Prelosa/Panel/Placa
+Alveolar y `null` para Vigueta; el modal real de "Programar producción" para una Losa de Prelosa
+(30 unidades de ancho 60cm, espesor 5cm) muestra bancos + el nombre del producto que coincide +
+"Concreto a consumir: 2.70 m³" + "3 baches de 0.70 m³ + 1 bache de 0.60 m³"; una Losa de Panel
+(20 unidades) muestra bancos + volumen (1.20 m³); una Losa de Placa Alveolar (8 unidades) NO
+muestra bancos pero SÍ muestra volumen (6.00 m³) — el caso que antes se perdía por el early
+return; una Losa de Vigueta no muestra ningún bloque nuevo, ni en el resumen en vivo ni en el
+imprimible (regresión, exactamente igual que antes de este cambio). Sin errores de consola.
